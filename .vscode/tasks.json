@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "serve",
+      "type": "process",
+      "command": "python",
+      "args": ["-u", "-m", "http.server", "5500", "--bind", "127.0.0.1"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "presentation": { "reveal": "silent", "panel": "dedicated" },
+      "problemMatcher": {
+        "owner": "serve",
+        "pattern": { "regexp": "^(.+Error): (.*)$", "file": 1, "message": 2 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Starting server",
+          "endsPattern": "^Serving HTTP on"
+        }
+      }
+    }
+  ]
+}
