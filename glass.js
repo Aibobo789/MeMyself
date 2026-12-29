@@ -18,6 +18,8 @@
   const SURFACES = {
     circle: x => Math.sqrt(1 - (1 - x) ** 2),
     squircle,
+    // Between the two: rounder than a squircle, but eases into the centre without a kink
+    lens: x => Math.cbrt(1 - (1 - x) ** 3),
     lip: x => {
       const convex = squircle(x);
       const s = smootherstep(x);
@@ -36,7 +38,10 @@
     frost: 0,         // px, blur before refraction
     saturation: 1.4,
     ior: 1.5,         // index of refraction
-    lightAngle: -125, // deg, specular light direction
+    magnify: 0,       // domed centre, 0.1 = 10% larger
+    dispersion: 0,    // colour fringing: refraction spread between red and blue
+    reflection: 0,    // how much the rim mirrors the colours around it
+    smoothing: 0.6,   // px, antialiasing after refraction
     strength: 1       // multiplier, animate with animateStrength()
   };
 
@@ -69,7 +74,6 @@
     const f = SURFACES[o.surface] || SURFACES.squircle;
     const N = 128, d = 0.001;
     const profile = new Float32Array(N);
-    let max = 0;
     for (let i = 0; i < N; i++) {
       const x = (i + 0.5) / N;
       const slope = (f(Math.min(x + d, 1)) - f(Math.max(x - d, 0))) / (2 * d) * o.thickness / bezel;
@@ -77,22 +81,24 @@
       const refracted = Math.asin(Math.sin(incident) / o.ior);
       const shift = f(x) * o.thickness * Math.tan(incident - refracted) * Math.sign(slope);
       profile[i] = shift;
-      max = Math.max(max, Math.abs(shift));
     }
-    return { profile, max };
+    return profile;
   }
 
-  // Displacement map (R = x, G = y, 128 = no shift) and specular rim, at device resolution
+  // Two textures at device resolution:
+  //   map: R/G = refraction shift (128 = none), B = how strongly the rim mirrors its surroundings
+  //   rim: alpha mask for the edge highlight, coloured by a light-aware gradient in CSS
   function renderMaps(w, h, radius, bezel, o) {
-    const { profile, max } = bezelProfile(o, bezel);
+    const profile = bezelProfile(o, bezel);
     const N = profile.length;
     const k = Math.min(2, window.devicePixelRatio || 1);
     const W = Math.round(w * k), H = Math.round(h * k);
-    const disp = ctx.createImageData(W, H);
-    const spec = ctx.createImageData(W, H);
-    const lx = Math.cos(o.lightAngle * Math.PI / 180);
-    const ly = Math.sin(o.lightAngle * Math.PI / 180);
+    const map = ctx.createImageData(W, H);
+    const rim = ctx.createImageData(W, H);
     const hx = w / 2 - radius, hy = h / 2 - radius;
+    const pull = 1 - 1 / (1 + o.magnify); // domed centre: sample closer to the middle
+    const shifts = new Float32Array(W * H * 2);
+    let max = 0.001;
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -109,35 +115,46 @@
         }
 
         const i = (y * W + x) * 4;
-        const inset = -dist;
-        let vx = 0, vy = 0, a = 0;
-        if (inset >= 0 && inset < bezel) {
+        const inset = Math.max(0, -dist);
+        let vx = -px * pull, vy = -py * pull, mirror = 0, a = 0;
+        if (inset < bezel) {
           const t = inset / bezel;
           const fi = Math.min(N - 1, Math.max(0, t * N - 0.5));
           const i0 = Math.floor(fi), i1 = Math.min(N - 1, i0 + 1);
-          const s = max ? (profile[i0] + (profile[i1] - profile[i0]) * (fi - i0)) / max : 0;
-          vx = -nx * s; vy = -ny * s;
-          const facing = nx * lx + ny * ly;
-          const lit = facing > 0 ? facing : -facing * 0.5;
-          const rim = Math.exp(-inset / 2.2) * 0.9 + Math.exp(-inset / (bezel * 0.35)) * 0.25;
-          a = Math.min(1, (0.15 + 0.85 * Math.pow(lit, 1.3)) * rim);
+          const s = profile[i0] + (profile[i1] - profile[i0]) * (fi - i0);
+          vx -= nx * s; vy -= ny * s;
+          mirror = Math.pow(1 - t, 3); // Fresnel: grazing angles reflect most
+          a = Math.min(1, Math.exp(-inset / 1.5) + 0.32 * Math.exp(-inset / (bezel * 0.22)) * (1 - t));
         }
-        disp.data[i] = 128 + vx * 127;
-        disp.data[i + 1] = 128 + vy * 127;
-        disp.data[i + 2] = 128;
-        disp.data[i + 3] = 255;
-        spec.data[i] = spec.data[i + 1] = spec.data[i + 2] = 255;
-        spec.data[i + 3] = a * 255;
+        shifts[i / 2] = vx; shifts[i / 2 + 1] = vy;
+        max = Math.max(max, Math.abs(vx), Math.abs(vy));
+        map.data[i + 2] = mirror * 255;
+        map.data[i + 3] = 255;
+        rim.data[i] = rim.data[i + 1] = rim.data[i + 2] = 255;
+        rim.data[i + 3] = a * 255;
       }
     }
 
+    // 8 bits per channel is coarse where the rim stretches the image, so rounding is
+    // dithered: stair-steps become fine noise that the smoothing pass removes
+    for (let i = 0; i < shifts.length; i++) {
+      map.data[(i >> 1) * 4 + (i & 1)] = 128 + shifts[i] / max * 127 + Math.random() - 0.5;
+    }
+
     canvas.width = W; canvas.height = H;
-    ctx.putImageData(disp, 0, 0);
-    const dispUrl = canvas.toDataURL();
-    ctx.putImageData(spec, 0, 0);
-    const specUrl = canvas.toDataURL();
-    return { dispUrl, specUrl, max };
+    ctx.putImageData(map, 0, 0);
+    const mapUrl = canvas.toDataURL();
+    ctx.putImageData(rim, 0, 0);
+    const rimUrl = canvas.toDataURL();
+    return { mapUrl, rimUrl, max };
   }
+
+  // Keeps a single colour channel, so each can be bent by a different amount
+  const CHANNELS = {
+    r: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0',
+    g: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0',
+    b: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0'
+  };
 
   let count = 0;
 
@@ -149,13 +166,9 @@
       this.max = 0;
       this.id = 'liquid-glass-' + (++count);
 
-      const filter = svg('filter', { id: this.id, 'color-interpolation-filters': 'sRGB' });
-      this.blur = svg('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: 0, result: 'blurred' });
-      this.map = svg('feImage', { x: 0, y: 0, preserveAspectRatio: 'none', result: 'map' });
-      this.disp = svg('feDisplacementMap', { in: 'blurred', in2: 'map', scale: 0, xChannelSelector: 'R', yChannelSelector: 'G', result: 'refracted' });
-      this.sat = svg('feColorMatrix', { in: 'refracted', type: 'saturate', values: 1 });
-      filter.append(this.blur, this.map, this.disp, this.sat);
-      getDefs().append(filter);
+      this.filter = svg('filter', { id: this.id, 'color-interpolation-filters': 'sRGB' });
+      this.bends = [];
+      getDefs().append(this.filter);
 
       el.liquidGlass = this;
       new ResizeObserver(() => this.schedule()).observe(el);
@@ -183,20 +196,66 @@
       const o = this.opts;
       const bezel = Math.max(1, Math.min(o.bezelRatio ? o.bezelRatio * size : o.bezel, size / 2));
       const thickness = o.thicknessRatio ? o.thicknessRatio * size : o.thickness;
-      const { dispUrl, specUrl, max } = renderMaps(w, h, radius, bezel, { ...o, thickness });
+      const { mapUrl, rimUrl, max } = renderMaps(w, h, radius, bezel, { ...o, thickness });
       this.max = max;
-      this.map.setAttribute('width', w);
-      this.map.setAttribute('height', h);
-      this.map.setAttribute('href', dispUrl);
-      this.blur.setAttribute('stdDeviation', this.opts.frost);
-      this.sat.setAttribute('values', this.opts.saturation);
-      this.el.style.setProperty('--spec', `url("${specUrl}")`);
+      this.buildFilter(w, h, mapUrl);
+      this.el.style.setProperty('--rim', `url("${rimUrl}")`);
       this.applyScale();
       this.applyFilter();
     }
 
+    // backdrop → frost → refraction (split by colour) → smoothing → saturation → mirrored rim
+    buildFilter(w, h, mapUrl) {
+      const o = this.opts;
+      const nodes = [
+        svg('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: o.frost, result: 'frosted' }),
+        svg('feImage', { x: 0, y: 0, width: w, height: h, preserveAspectRatio: 'none', href: mapUrl, result: 'map' })
+      ];
+      this.bends = [];
+      const bend = (spread, result) => {
+        const node = svg('feDisplacementMap', { in: 'frosted', in2: 'map', scale: 0, xChannelSelector: 'R', yChannelSelector: 'G', result });
+        this.bends.push({ node, spread });
+        nodes.push(node);
+      };
+
+      if (o.dispersion > 0) {
+        // Shorter wavelengths bend more: red least, blue most
+        const spreads = { r: 1 - o.dispersion, g: 1, b: 1 + o.dispersion };
+        for (const c in spreads) {
+          bend(spreads[c], 'bent-' + c);
+          nodes.push(svg('feColorMatrix', { in: 'bent-' + c, values: CHANNELS[c], result: 'only-' + c }));
+        }
+        nodes.push(
+          svg('feComposite', { in: 'only-r', in2: 'only-g', operator: 'arithmetic', k1: 0, k2: 1, k3: 1, k4: 0, result: 'only-rg' }),
+          svg('feComposite', { in: 'only-rg', in2: 'only-b', operator: 'arithmetic', k1: 0, k2: 1, k3: 1, k4: 0, result: 'refracted' })
+        );
+      } else {
+        bend(1, 'refracted');
+      }
+
+      nodes.push(
+        // Displacement has no antialiasing of its own; this takes the jaggies off
+        svg('feGaussianBlur', { in: 'refracted', stdDeviation: o.smoothing, result: 'smooth' }),
+        svg('feColorMatrix', { in: 'smooth', type: 'saturate', values: o.saturation, result: 'body' })
+      );
+
+      if (o.reflection > 0) {
+        const gain = 1.6;
+        nodes.push(
+          svg('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: 14, result: 'around' }),
+          svg('feColorMatrix', { in: 'around', values: `${gain} 0 0 0 .02  0 ${gain} 0 0 .02  0 0 ${gain} 0 .02  0 0 0 1 0`, result: 'glow' }),
+          svg('feColorMatrix', { in: 'map', values: `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 ${o.reflection} 0 0`, result: 'fresnel' }),
+          svg('feComposite', { in: 'glow', in2: 'fresnel', operator: 'in', result: 'mirror' }),
+          svg('feBlend', { in: 'mirror', in2: 'body', mode: 'screen' })
+        );
+      }
+      this.filter.replaceChildren(...nodes);
+    }
+
     applyScale() {
-      this.disp.setAttribute('scale', (2 * this.max * this.strength).toFixed(2));
+      for (const { node, spread } of this.bends) {
+        node.setAttribute('scale', (2 * this.max * this.strength * spread).toFixed(2));
+      }
     }
 
     applyFilter() {

@@ -24,7 +24,7 @@
       <h1 class="name">Boru Ai</h1>
       <!-- <p class="tagline">Always Exploring</p> -->
       <div class="glass lens" id="lens" aria-hidden="true"
-           data-glass='{"surface":"circle","bezelRatio":0.28,"thicknessRatio":0.4,"saturation":1.6}'></div>
+           data-glass='{"surface":"lens","bezelRatio":0.4,"thicknessRatio":0.3,"magnify":0.12,"dispersion":0.04,"reflection":0.6,"saturation":1.3}'></div>
     </header>
 
     <!-- Glass customisation panel: drives the lens above -->
@@ -79,6 +79,12 @@
             <input type="range" name="refraction" min="0" max="0.8" step="0.01"></label>
           <label class="slider"><span>Rim width <output name="bezel-out"></output></span>
             <input type="range" name="bezel" min="0.1" max="0.5" step="0.01"></label>
+          <label class="slider"><span>Magnify <output name="magnify-out"></output></span>
+            <input type="range" name="magnify" min="0" max="0.4" step="0.01"></label>
+          <label class="slider"><span>Dispersion <output name="dispersion-out"></output></span>
+            <input type="range" name="dispersion" min="0" max="0.15" step="0.01"></label>
+          <label class="slider"><span>Reflection <output name="reflection-out"></output></span>
+            <input type="range" name="reflection" min="0" max="1" step="0.05"></label>
           <label class="slider"><span>Highlight <output name="highlight-out"></output></span>
             <input type="range" name="highlight" min="0" max="1" step="0.05"></label>
           <label class="slider"><span>Vibrancy <output name="vibrancy-out"></output></span>

@@ -15,6 +15,9 @@
   --tint: rgba(255, 255, 255, 0.02);
   --edge: rgba(255, 255, 255, 0.14);
   --shadow: rgba(0, 0, 0, 0.5);
+  --inner-shade: rgba(0, 0, 0, 0.35);
+  --contour: transparent;
+  --caustic: rgba(190, 225, 255, 0.22);
   --spring: cubic-bezier(.34, 1.56, .64, 1);
 
   /* Control panel */
@@ -129,13 +132,26 @@ body {
     inset 0 0 0 1px var(--edge);
 }
 
-/* Specular rim, generated per element from the bezel normals */
+/* Edge highlight: glass.js supplies the rim shape, --light says where the lamp is.
+   Bright facing the lamp, a second glint opposite where light exits the glass */
 .glass::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--spec, none) center / 100% 100% no-repeat;
+  background: conic-gradient(from var(--light, -35deg),
+    #fff 0deg,
+    rgba(255, 244, 230, 0.6) 32deg,
+    rgba(255, 255, 255, 0.14) 80deg,
+    rgba(255, 255, 255, 0.1) 125deg,
+    rgba(214, 236, 255, 0.75) 172deg,
+    rgba(255, 240, 224, 0.75) 188deg,
+    rgba(255, 255, 255, 0.1) 235deg,
+    rgba(255, 255, 255, 0.14) 280deg,
+    rgba(224, 240, 255, 0.6) 328deg,
+    #fff 360deg);
+  -webkit-mask: var(--rim, linear-gradient(transparent, transparent)) center / 100% 100% no-repeat;
+  mask: var(--rim, linear-gradient(transparent, transparent)) center / 100% 100% no-repeat;
   opacity: var(--spec-opacity, 0.9);
   pointer-events: none;
 }
@@ -151,11 +167,26 @@ body {
   cursor: grab;
   touch-action: none;
   box-shadow:
+    /* Light focused through the glass, landing inside its own shadow */
+    calc(var(--lx, -0.57) * -16px) calc(var(--ly, -0.82) * -30px) 26px -20px var(--caustic),
     var(--lens-shadow, 0 18px 50px -12px var(--shadow)),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    inset 0 0 0 1px var(--edge);
+    inset calc(var(--lx, -0.57) * 8px) calc(var(--ly, -0.82) * 8px) 22px -6px var(--inner-shade),
+    inset 0 0 0 1.5px var(--contour);
   /* border-radius stays instant: the refraction map is built from the final shape */
-  transition: scale 0.45s var(--spring), box-shadow 0.3s ease, background-color 0.3s ease;
+  transition: scale 0.45s var(--spring), background-color 0.3s ease;
+}
+
+/* Soft sheen on the lit side of the dome, focused glow on the far side */
+.lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 46% 34% at calc(50% + var(--lx, -0.57) * 30%) calc(50% + var(--ly, -0.82) * 32%), rgba(255, 255, 255, 0.2), transparent),
+    radial-gradient(circle at calc(50% - var(--lx, -0.57) * 44%) calc(50% - var(--ly, -0.82) * 44%), rgba(255, 255, 255, 0.2), transparent 36%);
+  opacity: var(--spec-opacity, 0.9);
+  pointer-events: none;
 }
 
 .lens[data-shape="squircle"] { border-radius: 30%; }
@@ -486,6 +517,9 @@ body {
     --tint: rgba(255, 255, 255, 0.15);
     --edge: rgba(255, 255, 255, 0.7);
     --shadow: rgba(15, 23, 42, 0.18);
+    --inner-shade: rgba(15, 23, 42, 0.3);
+    --contour: rgba(15, 23, 42, 0.28);
+    --caustic: rgba(255, 255, 255, 0.9);
     --panel-tint: rgba(255, 255, 255, 0.4);
     --chip-bg: rgba(255, 255, 255, 0.6);
     --chip-edge: rgba(15, 23, 42, 0.06);
