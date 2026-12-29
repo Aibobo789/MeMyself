@@ -1,0 +1,11 @@
+# Publish only the website itself: ignore everything, then allow each site file.
+# A new page, script or image has to be added here before it goes online.
+*
+!index.html
+!style.css
+!background.js
+!glass.js
+!main.js
+!favicon.ico
+!favicon.svg
+!apple-touch-icon.png

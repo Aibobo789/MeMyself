@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers: serves this folder as a static site, no build step.
+  // .assetsignore decides which files are published.
+  "name": "memyself",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./"
+  }
+}
